@@ -31,6 +31,13 @@ struct RemoteMovie: Codable, Identifiable, Hashable {
     /// backdropImageTags above, since Go's `omitempty` drops the key
     /// entirely rather than sending `[]`.
     private let genres: [String]?
+    /// The server's 480p copy (made for magicboxie-player, and the default
+    /// for offline downloads to this phone - see OfflineDownloadManager):
+    /// nil or "" (not asked for yet), "pending", "ready" or "error".
+    let playerStatus: String?
+    /// Which encoding the ready 480p copy was made with. Absent from movies
+    /// cached before this field existed, hence optional like playerStatus.
+    let playerVersion: Int?
 
     enum CodingKeys: String, CodingKey {
         case id = "Id"
@@ -44,6 +51,8 @@ struct RemoteMovie: Codable, Identifiable, Hashable {
         case imageTags = "ImageTags"
         case backdropImageTags = "BackdropImageTags"
         case genres = "Genres"
+        case playerStatus = "MagicBoxiePlayerStatus"
+        case playerVersion = "MagicBoxiePlayerVersion"
     }
 
     /// Always an array, never nil - callers (see MovieCategory.genreSections)
@@ -52,6 +61,8 @@ struct RemoteMovie: Codable, Identifiable, Hashable {
     var genreNames: [String] { genres ?? [] }
 
     var isReady: Bool { status == "ready" }
+
+    var isCompactCopyReady: Bool { playerStatus == "ready" }
 
     var durationMinutes: Int {
         guard let ticks = runTimeTicks else { return 0 }

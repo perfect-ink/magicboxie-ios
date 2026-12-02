@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 
 private struct AuthResponse: Decodable {
     let accessToken: String
@@ -19,81 +18,6 @@ final class MagicBoxieWebClient: ObservableObject {
     @Published private(set) var movies: [RemoteMovie] = []
     @Published private(set) var devices: [RemoteDevice] = []
     @Published var lastError: String?
-
-    @Published private(set) var phoneDownloads: [String: RemoteMovie] = [:]
-    @Published private(set) var downloadingToPhone: Set<String> = []
-    @Published private(set) var phoneDownloadErrors: [String: String] = [:]
-
-    private static var downloadsDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("DownloadedMovies", isDirectory: true)
-    }
-
-    private func downloadKey(for movie: RemoteMovie) -> String {
-        SHA256.hash(data: Data("\(baseURL.absoluteString)|\(movie.id)".utf8))
-            .map { String(format: "%02x", $0) }.joined()
-    }
-
-    var downloadedPhoneMovies: [RemoteMovie] {
-        phoneDownloads.filter { $0.key == downloadKey(for: $0.value) }
-            .map(\.value).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
-
-    func isDownloadedToPhone(_ movie: RemoteMovie) -> Bool {
-        phoneDownloads[downloadKey(for: movie)] != nil
-    }
-
-    func isDownloadedToPhone(title: String) -> Bool {
-        phoneDownloads.values.contains { $0.name == title }
-    }
-
-    func isDownloadingToPhone(_ movie: RemoteMovie) -> Bool {
-        downloadingToPhone.contains(downloadKey(for: movie))
-    }
-
-    func phoneDownloadError(for movie: RemoteMovie) -> String? {
-        phoneDownloadErrors[downloadKey(for: movie)]
-    }
-
-    /// Keeps a separate permanent copy; device upload cleanup never removes it.
-    func downloadToPhone(_ movie: RemoteMovie) async {
-        let key = downloadKey(for: movie)
-        guard !downloadingToPhone.contains(key), phoneDownloads[key] == nil else { return }
-        downloadingToPhone.insert(key)
-        phoneDownloadErrors[key] = nil
-        defer { downloadingToPhone.remove(key) }
-        let directory = Self.downloadsDirectory.appendingPathComponent(key, isDirectory: true)
-        do {
-            let temporaryFile = try await downloadMovie(movie)
-            defer { try? FileManager.default.removeItem(at: temporaryFile) }
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            var excludedDirectory = directory
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try excludedDirectory.setResourceValues(values)
-            let file = directory.appendingPathComponent(temporaryFile.lastPathComponent)
-            if FileManager.default.fileExists(atPath: file.path) {
-                try FileManager.default.removeItem(at: file)
-            }
-            try FileManager.default.moveItem(at: temporaryFile, to: file)
-            try JSONEncoder().encode(movie).write(to: directory.appendingPathComponent("movie.json"), options: .atomic)
-            phoneDownloads[key] = movie
-        } catch {
-            try? FileManager.default.removeItem(at: directory)
-            phoneDownloadErrors[key] = error.localizedDescription
-        }
-    }
-
-    private func restorePhoneDownloads() {
-        let directories = (try? FileManager.default.contentsOfDirectory(at: Self.downloadsDirectory, includingPropertiesForKeys: nil)) ?? []
-        for directory in directories {
-            guard let data = try? Data(contentsOf: directory.appendingPathComponent("movie.json")),
-                  let movie = try? JSONDecoder().decode(RemoteMovie.self, from: data),
-                  let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil),
-                  files.contains(where: { $0.lastPathComponent != "movie.json" }) else { continue }
-            phoneDownloads[directory.lastPathComponent] = movie
-        }
-    }
 
     private var baseURL: URL
     private let session: URLSession
@@ -115,7 +39,47 @@ final class MagicBoxieWebClient: ObservableObject {
         let storedToken = KeychainStore.get(Self.tokenKey)
         self.token = storedToken
         self.isAuthenticated = storedToken != nil
-        restorePhoneDownloads()
+    }
+
+    /// The server this client talks to, for OfflineDownloadManager's
+    /// per-server download keys.
+    var serverURL: URL { baseURL }
+
+    /// A signed-in request for a path on the server, or nil when signed out.
+    /// Used for offline downloads (see OfflineDownloadManager), which run in
+    /// a background URLSession rather than through this client's session.
+    func authorizedRequest(path: String, query: [URLQueryItem] = []) -> URLRequest? {
+        guard let token,
+              var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+        else { return nil }
+        if !query.isEmpty { components.queryItems = query }
+        guard let url = components.url else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    /// On the home network the server hands out a token with no password
+    /// (POST /api/auth/lan, the same thing its web UI does). Elsewhere it
+    /// answers 403 and the password form shows as usual. Returns whether it
+    /// signed in. The token only works at home, so away from home the next
+    /// request gets a 401 and the app asks for the password.
+    @discardableResult
+    func loginOnHomeNetwork() async -> Bool {
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/auth/lan"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 5
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
+            let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+            token = auth.accessToken
+            isAuthenticated = true
+            lastError = nil
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// Lets RemoteLibraryView point this client at a user-edited server URL

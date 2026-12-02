@@ -5,7 +5,7 @@ DERIVED_DATA := build
 SIMULATOR_NAME ?= iPhone 17 Pro
 DEVICE ?=
 
-.PHONY: all setup dev build publish clean _resign
+.PHONY: all setup dev build test publish clean _resign
 
 all: setup dev
 
@@ -65,6 +65,13 @@ build: setup
 		-destination 'generic/platform=iOS Simulator' \
 		-derivedDataPath $(DERIVED_DATA) \
 		build
+
+# Unit tests (MagicBoxieTests) in the Simulator.
+test: setup
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) \
+		-destination 'platform=iOS Simulator,name=$(SIMULATOR_NAME)' \
+		-derivedDataPath $(DERIVED_DATA) \
+		test
 
 publish: setup
 	@echo "Building production app (Direct API disabled)..."

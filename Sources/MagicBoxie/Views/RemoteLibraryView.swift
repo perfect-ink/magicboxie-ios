@@ -7,11 +7,12 @@ import SwiftUI
 struct RemoteLibraryView: View {
     @EnvironmentObject private var bleManager: BLEManager
     @EnvironmentObject private var webClient: MagicBoxieWebClient
+    @EnvironmentObject private var downloads: OfflineDownloadManager
     @AppStorage(AppConfig.magicBoxWebURLDefaultsKey) private var serverURLOverride = ""
 
-    @State private var showsDownloads = false
     @State private var password = ""
     @State private var isLoggingIn = false
+    @State private var isTryingHomeLogin = false
     @State private var isRefreshing = false
     @State private var rowStatus: [String: RowStatus] = [:]
 
@@ -32,20 +33,22 @@ struct RemoteLibraryView: View {
 
     var body: some View {
         Group {
-            if webClient.isAuthenticated || showsDownloads {
+            if webClient.isAuthenticated {
                 libraryList
+            } else if isTryingHomeLogin {
+                ProgressView("Looking for the media server\u{2026}")
             } else {
-                VStack {
-                    if !webClient.downloadedPhoneMovies.isEmpty {
-                        Button("View iPhone Downloads") { showsDownloads = true }
-                            .padding()
-                    }
-                    loginForm
-                }
+                loginForm
             }
         }
         .navigationTitle("Cloud Library")
         .task {
+            // At home the server signs the app in with no password.
+            if !webClient.isAuthenticated {
+                isTryingHomeLogin = true
+                await webClient.loginOnHomeNetwork()
+                isTryingHomeLogin = false
+            }
             if webClient.isAuthenticated {
                 await refresh()
             }
@@ -109,11 +112,7 @@ struct RemoteLibraryView: View {
         .background(Color.appBackground.ignoresSafeArea())
     }
 
-    private var displayedMovies: [RemoteMovie] {
-        showsDownloads
-            ? webClient.downloadedPhoneMovies
-            : webClient.movies
-    }
+    private var displayedMovies: [RemoteMovie] { webClient.movies }
 
     private var libraryList: some View {
         List {
@@ -122,19 +121,11 @@ struct RemoteLibraryView: View {
                     movie: movie,
                     status: rowStatus[movie.id],
                     alreadyOnDevice: bleManager.connectionState == .connected && bleManager.movies.contains { $0.title == movie.name },
-                    isDownloaded: webClient.isDownloadedToPhone(movie) || bleManager.isDownloadedToPhone(title: movie.name),
+                    isDownloaded: downloads.entry(for: movie)?.isDownloaded == true || bleManager.isDownloadedToPhone(title: movie.name),
                     onDownload: { Task { await downloadAndSend(movie) } }
                 )
                 .listRowBackground(Color.appElevatedSurface)
             }
-        }
-        .safeAreaInset(edge: .top) {
-            Picker("Library", selection: $showsDownloads) {
-                Text("Media Server").tag(false)
-                Text("iPhone Downloads").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .padding()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -143,7 +134,7 @@ struct RemoteLibraryView: View {
                 if isRefreshing {
                     ProgressView()
                 } else {
-                    Text(showsDownloads ? "No movies downloaded to iPhone yet" : "No movies on MagicBoxie-web yet")
+                    Text("No movies on MagicBoxie-web yet")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -285,5 +276,6 @@ struct RemoteLibraryView: View {
         RemoteLibraryView()
             .environmentObject(BLEManager())
             .environmentObject(MagicBoxieWebClient())
+            .environmentObject(OfflineDownloadManager.shared)
     }
 }

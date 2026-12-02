@@ -178,6 +178,7 @@ private struct MovieShelf: View {
     @EnvironmentObject private var bleManager: BLEManager
     @EnvironmentObject private var artworkStore: MovieArtworkStore
     @EnvironmentObject private var webClient: MagicBoxieWebClient
+    @EnvironmentObject private var downloads: OfflineDownloadManager
 
     let title: String
     let movies: [Movie]
@@ -231,7 +232,7 @@ private struct MovieShelf: View {
                                     Text(movie.title).foregroundStyle(.primary)
                                     Spacer()
                                     if bleManager.isMovieLoading(movie) { ProgressView().accessibilityLabel("Loading") }
-                                    if (webClient.isDownloadedToPhone(title: movie.title) || bleManager.isDownloadedToPhone(title: movie.title)) {
+                                    if (downloads.isDownloaded(title: movie.title) || bleManager.isDownloadedToPhone(title: movie.title)) {
                                         Image(systemName: "iphone")
                                             .accessibilityLabel("Downloaded to iPhone")
                                     }
@@ -245,7 +246,7 @@ private struct MovieShelf: View {
                                 isTranscoding: bleManager.transcodingMovieID == movie.id,
                                 needsTranscoding: movie.needsTranscoding,
                                 isLoading: bleManager.isMovieLoading(movie),
-                                isDownloaded: (webClient.isDownloadedToPhone(title: movie.title) || bleManager.isDownloadedToPhone(title: movie.title))
+                                isDownloaded: (downloads.isDownloaded(title: movie.title) || bleManager.isDownloadedToPhone(title: movie.title))
                             )
                             }
                         }
@@ -291,4 +292,5 @@ private struct MovieShelf: View {
         .environmentObject(BLEManager())
         .environmentObject(MovieArtworkStore())
         .environmentObject(MagicBoxieWebClient())
+        .environmentObject(OfflineDownloadManager.shared)
 }

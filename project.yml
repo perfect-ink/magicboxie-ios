@@ -80,11 +80,31 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: K2F4FTM2XQ
 
+  MagicBoxieTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/MagicBoxieTests
+    dependencies:
+      - target: MagicBoxie
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alexv.magicboxie.app.tests
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: "YES"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: K2F4FTM2XQ
+
 schemes:
   MagicBoxie:
     build:
       targets:
         MagicBoxie: all
+        MagicBoxieTests: [test]
+    test:
+      config: Debug
+      targets:
+        - MagicBoxieTests
     run:
       config: Debug
       # Dev mode by default when running from Xcode: talks to the device's

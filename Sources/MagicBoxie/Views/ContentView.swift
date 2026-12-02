@@ -12,7 +12,7 @@ struct ContentView: View {
     @State private var path: [Movie] = []
 
     var body: some View {
-        // Always three tabs, regardless of MagicBox-web connection state -
+        // Always four tabs, regardless of MagicBox-web connection state -
         // Media Library and Device show a connect prompt in place of their
         // usual content rather than disappearing outright, so there's
         // always somewhere to go to actually connect instead of a tab that
@@ -28,6 +28,13 @@ struct ContentView: View {
             }
             .tabItem {
                 Label("Media Library", systemImage: "icloud")
+            }
+
+            NavigationStack {
+                OfflineLibraryView()
+            }
+            .tabItem {
+                Label("Downloads", systemImage: "arrow.down.circle")
             }
 
             NavigationStack {
@@ -124,4 +131,5 @@ private struct ShareImportBanner: View {
         .environmentObject(BLEManager())
         .environmentObject(MovieArtworkStore())
         .environmentObject(MagicBoxieWebClient())
+        .environmentObject(OfflineDownloadManager.shared)
 }
